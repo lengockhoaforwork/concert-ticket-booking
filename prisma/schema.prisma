@@ -1,0 +1,159 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  CUSTOMER
+  OPERATOR
+  ADMIN
+}
+
+enum ConcertStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  PAID
+  CANCELLED
+  EXPIRED
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+// ─── Models ─────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         UserRole @default(CUSTOMER)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  bookings       Booking[]
+  createdConcerts Concert[]  @relation("ConcertCreator")
+  createdVouchers Voucher[]  @relation("VoucherCreator")
+  voucherUsages   VoucherUsage[]
+
+  @@map("users")
+}
+
+model Concert {
+  id          String        @id @default(uuid())
+  title       String
+  description String?       @db.Text
+  venue       String
+  artist      String
+  eventDate   DateTime      @map("event_date")
+  imageUrl    String?       @map("image_url")
+  status      ConcertStatus @default(DRAFT)
+  createdById String        @map("created_by_id")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  createdBy        User             @relation("ConcertCreator", fields: [createdById], references: [id])
+  ticketCategories TicketCategory[]
+  bookings         Booking[]
+
+  @@map("concerts")
+}
+
+model TicketCategory {
+  id                 String   @id @default(uuid())
+  concertId          String   @map("concert_id")
+  name               String
+  description        String?
+  price              Decimal  @db.Decimal(10, 2)
+  totalQuantity      Int      @map("total_quantity")
+  availableQuantity  Int      @map("available_quantity")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  concert  Concert   @relation(fields: [concertId], references: [id])
+  bookings Booking[]
+
+  @@map("ticket_categories")
+}
+
+model Booking {
+  id               String        @id @default(uuid())
+  userId           String        @map("user_id")
+  concertId        String        @map("concert_id")
+  ticketCategoryId String        @map("ticket_category_id")
+  quantity         Int
+  unitPrice        Decimal       @db.Decimal(10, 2) @map("unit_price")
+  subtotal         Decimal       @db.Decimal(10, 2)
+  discountAmount   Decimal       @db.Decimal(10, 2) @default(0) @map("discount_amount")
+  totalAmount      Decimal       @db.Decimal(10, 2) @map("total_amount")
+  status           BookingStatus @default(PENDING_PAYMENT)
+  idempotencyKey   String?       @unique @map("idempotency_key")
+  voucherId        String?       @map("voucher_id")
+  cancelledReason  String?       @db.Text @map("cancelled_reason")
+  isSuspicious     Boolean       @default(false) @map("is_suspicious")
+  expiresAt        DateTime      @map("expires_at")
+  paidAt           DateTime?     @map("paid_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  user           User           @relation(fields: [userId], references: [id])
+  concert        Concert        @relation(fields: [concertId], references: [id])
+  ticketCategory TicketCategory @relation(fields: [ticketCategoryId], references: [id])
+  voucher        Voucher?       @relation(fields: [voucherId], references: [id])
+  voucherUsage   VoucherUsage?
+
+  @@index([userId])
+  @@index([concertId])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("bookings")
+}
+
+model Voucher {
+  id             String       @id @default(uuid())
+  code           String       @unique
+  discountType   DiscountType @map("discount_type")
+  discountValue  Decimal      @db.Decimal(10, 2) @map("discount_value")
+  maxUses        Int          @map("max_uses")
+  usedCount      Int          @default(0) @map("used_count")
+  minOrderAmount Decimal?     @db.Decimal(10, 2) @map("min_order_amount")
+  validFrom      DateTime     @map("valid_from")
+  validUntil     DateTime     @map("valid_until")
+  isActive       Boolean      @default(true) @map("is_active")
+  createdById    String       @map("created_by_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  createdBy    User           @relation("VoucherCreator", fields: [createdById], references: [id])
+  bookings     Booking[]
+  voucherUsages VoucherUsage[]
+
+  @@map("vouchers")
+}
+
+model VoucherUsage {
+  id        String   @id @default(uuid())
+  voucherId String   @map("voucher_id")
+  userId    String   @map("user_id")
+  bookingId String?  @unique @map("booking_id")
+  usedAt    DateTime @default(now()) @map("used_at")
+
+  voucher Voucher  @relation(fields: [voucherId], references: [id])
+  user    User     @relation(fields: [userId], references: [id])
+  booking Booking? @relation(fields: [bookingId], references: [id])
+
+  @@unique([voucherId, userId])
+  @@map("voucher_usages")
+}
